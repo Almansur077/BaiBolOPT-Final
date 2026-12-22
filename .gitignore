@@ -1,0 +1,109 @@
+# Playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/
+.playwright-mcp/
+
+# Dependencies
+node_modules/
+vendor/
+
+# Composer lock - will be generated on server with correct PHP version
+composer.lock
+
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.production
+.env.frontend
+
+# Allow .env.example and .env.production (empty API URL for prod build) to be committed
+!.env.example
+
+# Build outputs
+dist/
+public/build/
+public/hot/
+public/storage
+# Frontend build files - коммитим их в git для деплоя
+# public/index.html и public/assets/ должны быть в git
+
+# IDE
+.cursor/
+.vscode/
+.idea/
+.fleet/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+storage/logs/*.log
+!storage/logs/.gitkeep
+
+# Cache
+bootstrap/cache/*
+!bootstrap/cache/.gitkeep
+!bootstrap/cache/packages.php
+!bootstrap/cache/services.php
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+
+# Frontend static files (moved to public-frontend)
+public-frontend/
+
+# NPM/Yarn
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+.yarn-integrity
+.pnp.*
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
+
+# Testing
+coverage/
+.nyc_output/
+.phpunit.result.cache
+.phpunit.cache
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.cache/
+
+# Laravel specific
+Homestead.yaml
+Homestead.json
+.php_cs.cache
+.php_cs.dist
+*.cache.php
+
+# Vite
+.vite/
+
+# TypeScript
+*.tsbuildinfo
+
+# Optional npm cache directory
+.npm
+
+# Optional eslint cache
+.eslintcache
+
+# Optional stylelint cache
+.stylelintcache
+
+.env.production
+/database/seeders/Local*Seeder.php
+/BaiBolOPT-project.zip

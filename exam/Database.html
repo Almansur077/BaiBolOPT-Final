@@ -1,0 +1,182 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BaiBolOPT • База данных</title><style>
+body{max-width:970px;margin:auto;padding:5%;font:18px/1.55 system-ui;color:#162f52}h1,h2,h3{line-height:1.2}h1{font-size:42px}h2{margin-top:2em}h3,a{color:#046859}pre{padding:18px;background:#102c51;color:white;overflow:auto;font-size:15px}code,small{overflow-wrap:anywhere}section{border-top:1px solid #ceddeb;padding:12px 0;break-inside:avoid}input{padding:12px;width:90%;font-size:18px}img{width:100%}nav{display:flex;flex-wrap:wrap;gap:16px}button{padding:9px} @media print{input,button{display:none}pre{white-space:pre-wrap;color:black;background:white;font-size:11px}}</style>
+<nav><a href="#find">Поиск клиента</a><a href="#code">Как сохраняется заказ</a><a href="#tables">Справочник</a><a href="#map">ER-схема</a><a href="#exam">Защита</a></nav>
+<p>Almansur Baidildanov</p><h1>BaiBolOPT. Как найти покупателя по заказу</h1>
+<p>Это разбор кода и 53 файлов миграций из архива. В архиве нет снимка с реальными продажами. На сервере набор таблиц и полей может отличаться. Проверь его через SHOW TABLES и SHOW CREATE TABLE orders.</p>
+<h2 id="find">Если преподаватель только что сделал заказ</h2>
+<ol><li>Запиши номер с экрана подтверждения, например <b>OPT42</b>, без символа №. Запомни магазин. Используй тестовые имя и телефон.</li>
+<li>В админке открой «Заказы». Сбрось фильтры и вставь номер. Поиск проверяет также имя и телефон. Открой карточку и сверь сумму.</li>
+<li>В phpMyAdmin выбери слева базу именно этого сайта. Для Laravel имя базы обычно указано в DB_DATABASE в .env на сервере. Не открывай весь файл на проекторе. Нажми SQL и выполни первый блок. Найди id магазина по subdomain.</li>
+<li>В следующем блоке замени 1 и OPT42 на свои значения. Выдели запрос и нажми «Вперёд» или Go. Скопируй id заказа из результата. Он отличается от номера заказа и id клиента.</li></ol>
+<h3>Убедись, что открыл базу того же сайта. Найди id магазина по поддомену.</h3><pre>SELECT DATABASE() AS current_database;
+SELECT id, name, subdomain FROM stores ORDER BY id;</pre>
+<h3>Найди конкретный заказ. Замени 1 и OPT42 в этом и следующих блоках.</h3><pre>SELECT o.id, o.order_number, o.customer_name, o.customer_phone,
+       o.customer_id, p.full_name, p.phone, o.delivery_city, o.status
+FROM orders o LEFT JOIN profiles p ON p.id = o.customer_id
+WHERE o.store_id = 1 AND o.order_number = &#x27;OPT42&#x27;;</pre>
+<p><b>Как прочитать результат.</b> customer_name и customer_phone показывают контакт в заказе. Если customer_id равен 17, ищи profiles.id = 17. Поля full_name и phone могут отличаться, если профиль позже изменили. Если customer_id равен NULL, активной ссылки нет. Так бывает у гостя или после удаления профиля с ON DELETE SET NULL. Нельзя точно определить причину по одному NULL.</p><p>LEFT JOIN сохраняет левую строку заказа без пары. INNER JOIN скрыл бы её. Сравнение с NULL пишут через IS NULL. Если запрос вообще не вернул строку, проверь базу, магазин и номер, затем посмотри последние десять заказов. Последняя строка может принадлежать другому покупателю.</p>
+<h3>Замени 1 на id своего магазина. Верни последние 10 заказов, включая гостей.</h3><pre>SELECT o.id, o.order_number, o.created_at, o.status, o.customer_name,
+       o.customer_phone, o.customer_id, p.full_name AS profile_name,
+       p.phone AS profile_phone, o.total_amount, o.paid_amount, o.debt_amount
+FROM orders AS o
+LEFT JOIN profiles AS p ON p.id = o.customer_id
+WHERE o.store_id = 1
+ORDER BY o.created_at DESC, o.id DESC LIMIT 10;</pre>
+<h3>Товары и цены на момент покупки.</h3><pre>SELECT i.product_name, i.product_sku, i.variant_name, i.quantity,
+       i.price, i.subtotal, i.product_id, i.product_variant_id
+FROM orders o JOIN order_items i ON i.order_id = o.id
+WHERE o.store_id = 1 AND o.order_number = &#x27;OPT42&#x27;;</pre>
+<p>Например, у заказа id = 81 две позиции. Обе имеют order_id = 81. Если в первой 3 единицы по 2 000 ₸, subtotal равен 6 000 ₸. Итог заказа может отличаться от суммы позиций из-за скидок и доставки.</p>
+<h3>Платежи, события и возвраты запрашиваем отдельно.</h3><pre>SELECT p.amount, p.payment_method, p.created_at
+FROM orders o JOIN payments p ON p.order_id = o.id
+WHERE o.store_id = 1 AND o.order_number = &#x27;OPT42&#x27; ORDER BY p.id;
+SELECT h.old_status, h.status, h.created_at, a.full_name AS changed_by
+FROM orders o JOIN order_status_history h ON h.order_id = o.id
+LEFT JOIN profiles a ON a.id = h.changed_by
+WHERE o.store_id = 1 AND o.order_number = &#x27;OPT42&#x27; ORDER BY h.id;
+SELECT r.id, r.return_amount, r.return_reason, r.returned_at
+FROM orders o JOIN order_returns r ON r.order_id = o.id
+WHERE o.store_id = 1 AND o.order_number = &#x27;OPT42&#x27;;</pre>
+<p>Не объединяй все связанные таблицы перед суммированием. Две позиции и три платежа в одном JOIN дадут шесть сочетаний. Запрашивай суммы отдельно. Пустая история платежей сама по себе не означает, что заказа нет.</p>
+<h3>Если знаешь только телефон, подставь последние цифры. Возможны совпадения.</h3><pre>SELECT id, order_number, customer_name, customer_phone, created_at
+FROM orders WHERE store_id = 1 AND
+REGEXP_REPLACE(customer_phone, &#x27;[^0-9]&#x27;, &#x27;&#x27;) LIKE &#x27;%1234567&#x27;
+ORDER BY created_at DESC, id DESC LIMIT 20;</pre>
+<h3>Фактическая структура и внешние ключи базы на сервере.</h3><pre>SHOW TABLES;
+SHOW CREATE TABLE orders;
+SELECT TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+FROM information_schema.KEY_COLUMN_USAGE
+WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL
+ORDER BY TABLE_NAME, COLUMN_NAME;</pre>
+<h2 id="code">Что происходит при нажатии «Оформить заказ»</h2>
+<p><b>React.</b> src/pages/CheckoutPage.tsx берёт user.id для вошедшего пользователя. Гость может зарегистрироваться прямо в форме. Если он этого не сделал, customerId остаётся пустым. Для вошедшего клиента имя и телефон берутся из профиля, для гостя из полей формы.</p>
+<p><b>Запрос.</b> Форма отправляет POST /api/rpc/create_order_with_inventory. В routes/api.php этот адрес ведёт в app/Http/Controllers/RpcController.php, метод createOrderPublic вызывает createOrderWithInventory.</p>
+<p><b>MariaDB.</b> В транзакции создаётся orders. Возвращённый id записывается в order_items.order_id. При положительном количестве и наличии product_id растёт products.reserved_quantity. Если выбран вариант, уменьшается product_variants.stock_quantity, иначе products.stock_quantity. При успехе выполняется COMMIT, при обработанном исключении ROLLBACK. Этот участок напрямую меняет остаток, поэтому запись в inventory_transactions не обязательна для подтверждения заказа.</p>
+<p><b>Почему «База клиентов» отличается от profiles.</b> В src/pages/CustomersPage.tsx код берёт заказы магазина, исключает cancelled, объединяет остальные по customer_phone и добавляет данные профилей покупателей. Поэтому возможны гости без учётной записи, два заказа в одной карточке и зарегистрированный пользователь без покупок, которого нет в списке. У одного номера могут быть разные владельцы. Телефон помогает искать, но связь с аккаунтом подтверждает customer_id.</p>
+<h2 id="tables">Все таблицы и поля</h2><p>PK однозначно определяет строку. FK ссылается на ключ другой записи. Например, один магазин может иметь много заказов. Связь товаров и заказов «многие ко многим» проходит через order_items. Поля created_at и updated_at обычно означают время создания и последнего изменения. Для поиска новой продажи используй created_at, поскольку старый заказ могли недавно отредактировать.</p>
+<input placeholder="Найти таблицу, поле или русское описание" oninput="document.querySelectorAll('section').forEach(s=>s.hidden=!s.textContent.toLowerCase().includes(this.value.toLowerCase()))">
+<section id="stores"><h3>1. stores</h3><p>Магазин. По subdomain определяется витрина. Здесь находятся валюта, контакты, реквизиты, минимальная сумма заказа, пороги скидок и настройки видимости цен. Не показывай ключи и токены на экране.</p><b>PK</b> id
+<p><small>id, name, subdomain, description, logo_url, phone, city, address, email, instagram, facebook_url, tiktok, telegram, whatsapp, primary_color, currency, country, company_legal_name, bin, vat_enabled, vat_rate, bank_name, bank_account, director_name, accountant_name, kaspi_commission, show_kaspi_payment, min_order_amount, additional_expenses, show_extra_expenses, default_extra_expenses, api_token, api_token_created_at, groq_api_key, low_stock_threshold, auto_deduct_inventory, loyalty_program_enabled, standard_discount, silver_discount, gold_discount, silver_threshold, gold_threshold, wholesale_mid_min_qty, wholesale_mid_discount, wholesale_large_min_qty, wholesale_large_discount, created_at, updated_at, wholesale_enabled, gemini_model, restricted_price_access_enabled, standard_threshold, extra_expenses_name, extra_expenses_description</small></p></section>
+<section id="profiles"><h3>2. profiles</h3><p>Учетная запись человека. full_name и phone — данные профиля сейчас. role отличает покупателя customer от seller, manager, picker и owner. is_blocked отвечает за блокировку. В таблице есть закрытые поля, выбирай для показа только нужные столбцы.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<p><small>id, store_id, email, password, full_name, phone, city, role, is_blocked, customer_status, total_purchases, bonus_points, telegram_chat_id, telegram_username, telegram_bot_token, telegram_notifications_enabled, notify_new_order, notify_order_status_change, notify_payment_received, notify_low_stock, created_at, updated_at</small></p></section>
+<section id="categories"><h3>3. categories</h3><p>Категория каталога. parent_id ссылается на другую строку этой же таблицы. Если он пуст, это корневая категория.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> parent_id → <a href="#categories" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">categories.id</a>
+<p><small>id, store_id, name, description, parent_id, sort_order, created_at, updated_at, prefix</small></p></section>
+<section id="products"><h3>4. products</h3><p>Карточка товара. sku — артикул, barcode — штрихкод, price — текущая цена, cost_price — себестоимость. stock_quantity показывает остаток, reserved_quantity — резерв. Здесь также находятся параметры упаковки и активности.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> category_id → <a href="#categories" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">categories.id</a>
+<br><b>FK</b> brand_id → <a href="#brands" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">brands.id</a>
+<p><small>id, store_id, category_id, sku, barcode, name, description, price, image_url, instagram_url, stock_quantity, reserved_quantity, low_stock_threshold, min_quantity, discount_percent, badge, is_active, package_type, package_quantity, box_quantity, line_quantity, is_sold_in_packages, has_variants, track_inventory_by_variant, created_at, updated_at, brand_id, social_media_type, cost_price</small></p></section>
+<section id="product_images"><h3>5. product_images</h3><p>Отдельные фото одного товара. image_url хранит адрес изображения, sort_order задаёт порядок показа.</p><b>PK</b> id
+<br><b>FK</b> product_id → <a href="#products" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">products.id</a>
+<p><small>id, product_id, image_url, sort_order, created_at, updated_at</small></p></section>
+<section id="product_variants"><h3>6. product_variants</h3><p>Варианты одного товара, например разные размеры. У каждого варианта могут быть свой артикул, штрихкод, остаток и поправка к цене price_adjustment.</p><b>PK</b> id
+<br><b>FK</b> product_id → <a href="#products" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">products.id</a>
+<p><small>id, product_id, name, sku, barcode, price_adjustment, stock_quantity, image_url, is_active, sort_order, created_at, updated_at</small></p></section>
+<section id="orders"><h3>7. orders</h3><p>Одна строка на заказ. Контакты, способ доставки, город, статус, скидки и итог находятся здесь. total_amount — итог, paid_amount — оплачено, debt_amount — долг. order_number уникален в пределах магазина.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> customer_id → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<br><b>FK</b> custom_payment_method_id → <a href="#custom_payment_methods" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">custom_payment_methods.id</a>
+<p><small>id, store_id, customer_id, order_number, status, customer_name, customer_phone, customer_city, delivery_method, delivery_address, delivery_city, delivery_info, delivery_cost, payment_method, custom_payment_method_id, is_debt, total_amount, paid_amount, debt_amount, loyalty_discount, wholesale_discount, extra_expenses, extra_expenses_description, extra_expenses_note, notes, return_amount, return_reason, returned_at, created_at, updated_at, payment_comment, subtotal_before_wholesale, wholesale_discount_amount, wholesale_discount_details, subtotal_before_discount, customer_status, loyalty_discount_percent, loyalty_discount_amount, customer_chose_extra_expenses, kaspi_commission_amount</small></p></section>
+<section id="order_items"><h3>8. order_items</h3><p>Одна строка на позицию заказа. quantity — сколько штук, price — цена за единицу в заказе, subtotal — сумма строки. Снимок названия и артикула сохраняется отдельно от текущей карточки.</p><b>PK</b> id
+<br><b>FK</b> order_id → <a href="#orders" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">orders.id</a>
+<br><b>FK</b> product_id → <a href="#products" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">products.id</a>
+<br><b>FK</b> product_variant_id → <a href="#product_variants" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">product_variants.id</a>
+<p><small>id, order_id, product_id, product_variant_id, product_name, product_sku, product_variant_name, variant_name, product_image_url, quantity, price, subtotal, created_at, updated_at, cost_price</small></p></section>
+<section id="order_status_history"><h3>9. order_status_history</h3><p>История переходов. old_status — предыдущее состояние, status — новое, changed_by — кто изменил. Текущее состояние смотри в orders.status. В старой миграции новое состояние называлось new_status.</p><b>PK</b> id
+<br><b>FK</b> order_id → <a href="#orders" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">orders.id</a>
+<br><b>FK</b> changed_by → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, order_id, old_status, status, changed_by, created_at, updated_at, comment</small></p></section>
+<section id="payments"><h3>10. payments</h3><p>Отдельное поступление денег по заказу. Смотри amount и payment_method. У заказа может быть несколько платежей или ни одного.</p><b>PK</b> id
+<br><b>FK</b> order_id → <a href="#orders" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">orders.id</a>
+<br><b>FK</b> custom_payment_method_id → <a href="#custom_payment_methods" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">custom_payment_methods.id</a>
+<p><small>id, order_id, amount, payment_method, custom_payment_method_id, notes, created_at, updated_at</small></p></section>
+<section id="order_returns"><h3>11. order_returns</h3><p>Шапка возврата. Содержит тип, сумму, причину и дату. Для списка товаров переходи к строкам возврата.</p><b>PK</b> id
+<br><b>FK</b> order_id → <a href="#orders" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">orders.id</a>
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<p><small>id, order_id, store_id, return_type, return_amount, return_reason, returned_at, created_at, updated_at</small></p></section>
+<section id="order_return_items"><h3>12. order_return_items</h3><p>Конкретная возвращённая позиция. order_item_id связывает её с исходной покупкой, quantity и price показывают количество и цену.</p><b>PK</b> id
+<br><b>FK</b> order_return_id → <a href="#order_returns" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">order_returns.id</a>
+<br><b>FK</b> order_item_id → <a href="#order_items" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">order_items.id</a>
+<br><b>FK</b> product_id → <a href="#products" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">products.id</a>
+<br><b>FK</b> product_variant_id → <a href="#product_variants" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">product_variants.id</a>
+<p><small>id, order_return_id, order_item_id, product_id, product_variant_id, product_name, quantity, price, created_at, updated_at</small></p></section>
+<section id="additional_expenses"><h3>13. additional_expenses</h3><p>Справочник дополнительных расходов конкретного магазина. Здесь задаются название, коэффициент и активность.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<p><small>id, store_id, name, coefficient, is_active, sort_order, created_at, updated_at</small></p></section>
+<section id="custom_payment_methods"><h3>14. custom_payment_methods</h3><p>Настраиваемые способы оплаты магазина, их коэффициенты и порядок показа. Стандартный способ может обходиться без ссылки на этот справочник.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<p><small>id, store_id, name, coefficient, is_active, sort_order, created_at, updated_at</small></p></section>
+<section id="inventory_transactions"><h3>15. inventory_transactions</h3><p>Журнал движения товара. type отличает приход, списание и другие изменения. Для reference_id сначала смотри reference_type. Это логическая ссылка на заказ или документ, без общего внешнего ключа.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> product_id → <a href="#products" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">products.id</a>
+<br><b>FK</b> variant_id → <a href="#product_variants" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">product_variants.id</a>
+<p><small>id, store_id, product_id, variant_id, quantity, type, reference_type, reference_id, notes, created_at, updated_at</small></p></section>
+<section id="inventory_documents"><h3>16. inventory_documents</h3><p>Складской документ. document_number — номер, document_type — вид операции, status — этап, created_by — автор. В первой миграции поле типа называлось type.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> created_by → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, store_id, document_number, document_type, status, notes, created_by, completed_at, created_at, updated_at, total_items, started_at, paused_at</small></p></section>
+<section id="inventory_document_items"><h3>17. inventory_document_items</h3><p>Строка складского документа. expected_quantity — ожидаемое количество, actual_quantity — фактическое. Их разница помогает разобрать инвентаризацию.</p><b>PK</b> id
+<br><b>FK</b> document_id → <a href="#inventory_documents" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">inventory_documents.id</a>
+<br><b>FK</b> product_id → <a href="#products" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">products.id</a>
+<br><b>FK</b> product_variant_id → <a href="#product_variants" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">product_variants.id</a>
+<p><small>id, document_id, product_id, product_variant_id, expected_quantity, actual_quantity, created_at, updated_at</small></p></section>
+<section id="telegram_bots"><h3>18. telegram_bots</h3><p>Параметры Telegram-ботов магазина и пользователей. Не демонстрируй bot_token.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> user_id → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, store_id, user_id, bot_token, chat_id, bot_username, is_active, is_store_bot, notification_settings, created_at, updated_at</small></p></section>
+<section id="customer_chat_ids"><h3>19. customer_chat_ids</h3><p>Привязка профиля к Telegram-чату. chat_id адресует сообщения. Это не справочник всех покупателей.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> user_id → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, store_id, user_id, chat_id, is_active, notification_settings, created_at, updated_at</small></p></section>
+<section id="telegram_channel_settings"><h3>20. telegram_channel_settings</h3><p>Настройки канала магазина и шаблонов публикаций. Уникальный store_id допускает максимум одну настройку канала на магазин.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<p><small>id, store_id, bot_token, channel_id, channel_username, is_active, template_settings, created_at, updated_at</small></p></section>
+<section id="product_publications"><h3>21. product_publications</h3><p>История публикаций карточки товара. Связаны товар, настройка канала и автор. Сохраняются ссылка, содержимое и время публикации.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> product_id → <a href="#products" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">products.id</a>
+<br><b>FK</b> channel_settings_id → <a href="#telegram_channel_settings" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">telegram_channel_settings.id</a>
+<br><b>FK</b> published_by → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, store_id, product_id, channel_settings_id, telegram_message_id, published_by, publication_content, publication_url, published_at, product_updated_at, created_at, updated_at</small></p></section>
+<section id="order_picking_sessions"><h3>22. order_picking_sessions</h3><p>Сеанс сборки. picker_id указывает на сотрудника, order_id — на заказ. Уникальность order_id допускает максимум один сеанс на заказ.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> picker_id → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<br><b>FK</b> order_id → <a href="#orders" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">orders.id</a>
+<p><small>id, store_id, picker_id, order_id, status, started_at, completed_at</small></p></section>
+<section id="order_additional_expenses"><h3>23. order_additional_expenses</h3><p>Расход, применённый к конкретному заказу. name и amount относятся к этой продаже, expense_id ведёт в справочник.</p><b>PK</b> id
+<br><b>FK</b> order_id → <a href="#orders" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">orders.id</a>
+<br><b>FK</b> expense_id → <a href="#additional_expenses" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">additional_expenses.id</a>
+<p><small>id, order_id, expense_id, name, amount, created_at, updated_at</small></p></section>
+<section id="brands"><h3>24. brands</h3><p>Справочник брендов магазина. Один бренд может быть у многих товаров.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<p><small>id, store_id, name, sort_order, created_at, updated_at</small></p></section>
+<section id="tasks"><h3>25. tasks</h3><p>Задачи сотрудников. created_by указывает автора, assigned_to — исполнителя. Срок, приоритет и состояние находятся здесь же.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> created_by → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<br><b>FK</b> assigned_to → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, store_id, created_by, assigned_to, title, description, status, priority, due_date, completed_at, created_at, updated_at</small></p></section>
+<section id="store_notes"><h3>26. store_notes</h3><p>Заметки магазина. content хранит текст, created_by — ссылку на автора.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> created_by → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, store_id, content, created_at, updated_at, created_by</small></p></section>
+<section id="sessions"><h3>27. sessions</h3><p>Служебные сеансы Laravel при использовании драйвера database. user_id индексируется, но явного FK на profiles в этой миграции нет.</p><b>PK</b> id
+<p><small>id, user_id, ip_address, user_agent, payload, last_activity</small></p></section>
+<section id="cache"><h3>28. cache</h3><p>Кэш значений по ключу с временем истечения. Это не первичный источник данных о заказах.</p><b>PK</b> key
+<p><small>key, value, expiration</small></p></section>
+<section id="cache_locks"><h3>29. cache_locks</h3><p>Временные блокировки кэша с владельцем и сроком действия.</p><b>PK</b> key
+<p><small>key, owner, expiration</small></p></section>
+<section id="failed_jobs"><h3>30. failed_jobs</h3><p>Неудачные задания очереди. Здесь хранится информация о сбое. Не выводи служебные данные на проектор.</p><b>PK</b> id
+<p><small>id, uuid, connection, queue, payload, exception, failed_at</small></p></section>
+<section id="jobs"><h3>31. jobs</h3><p>Очередь фоновых заданий при использовании драйвера database. attempts показывает число попыток.</p><b>PK</b> id
+<p><small>id, queue, payload, attempts, reserved_at, available_at, created_at</small></p></section>
+<section id="price_access_permissions"><h3>32. price_access_permissions</h3><p>Разрешение профилю видеть цены магазина. Пара store_id и profile_id уникальна.</p><b>PK</b> id
+<br><b>FK</b> store_id → <a href="#stores" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">stores.id</a>
+<br><b>FK</b> profile_id → <a href="#profiles" onclick="document.querySelector('input').value='';document.querySelectorAll('section').forEach(s=>s.hidden=false)">profiles.id</a>
+<p><small>id, store_id, profile_id, created_at, updated_at</small></p></section>
+<section id="migrations"><h3>33. migrations</h3><p>Журнал применённых миграций Laravel. migration — имя изменения, batch — номер группы запуска. Laravel создаёт эту таблицу отдельно.</p><b>PK</b> id
+<p><small>id, migration, batch</small></p></section>
+<h2 id="map">Карта связей</h2><p>Нажми на схему, чтобы увеличить. Развилка означает сторону «много», поперечная черта — «один». Обязательность связи проверяй по NULL в описании столбца.</p><a href="ER.png"><img src="ER.png" alt="Все 33 таблицы"></a>
+<h2 id="exam">Как ответить на английском</h2><p lang="en">I start with the store ID and the order number. The orders table stores the buyer’s name and phone at checkout. I use a left join because a guest may have no linked profile. To see what the customer bought, I match orders.id with order_items.order_id.</p>
+<p>На защите покажи три поиска — товар по артикулу, заказ по номеру, клиента по телефону. Для CRUD создай тестового сборщика, открой его карточку, заблокируй и удали только тестовую запись. Перед блокировкой сравни доступные меню продавца и сборщика в разных браузерах. Проверь переключение языка на входе и в каталоге. Для живой демонстрации заранее подготовь товар с достаточным остатком и учти минимальную сумму заказа.</p></html>

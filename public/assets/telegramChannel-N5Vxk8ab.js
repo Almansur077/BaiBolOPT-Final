@@ -1,0 +1,25 @@
+import{b as m}from"./index-BhKlOdXj.js";import{f as d}from"./localization-Dv39_Ihx.js";async function _(t){const{data:o,error:r}=await m.from("telegram_channel_settings").select("*").eq("store_id",t).eq("is_active",!0).maybeSingle().execute();return r?(console.error("Error fetching channel settings:",r),null):o}async function b(t,o,r,s,l){try{const a=await _(t);if(a){const{error:e}=await m.from("telegram_channel_settings").update({bot_token:o,channel_id:r,channel_username:s,template_settings:l,is_active:!0}).eq("id",a.id).execute();if(e)throw e}else{const{error:e}=await m.from("telegram_channel_settings").insert({store_id:t,bot_token:o,channel_id:r,channel_username:s,template_settings:l,is_active:!0}).execute();if(e)throw e}return{success:!0}}catch(a){return console.error("Error saving channel settings:",a),{success:!1,error:a instanceof Error?a.message:"Failed to save settings"}}}async function $(t,o){try{const r=`https://api.telegram.org/bot${t}/sendChatAction`,s=await fetch(r,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:o,action:"typing"})}),l=await s.json();if(!s.ok||!l.ok){let c=l.description||"Failed to connect to channel";return c.includes("chat not found")?c="Канал не найден. Проверьте Channel ID и убедитесь, что бот добавлен в канал.":c.includes("bot is not a member")?c="Бот не является участником канала. Добавьте бота в канал как администратора.":c.includes("Unauthorized")&&(c="Неверный Bot Token. Проверьте токен бота."),{success:!1,error:c}}const e=await(await fetch(`https://api.telegram.org/bot${t}/getChat`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:o})})).json();return{success:!0,channelInfo:e.ok?e.result:null}}catch(r){return{success:!1,error:r instanceof Error?r.message:"Ошибка подключения к Telegram"}}}async function k(t,o,r){try{const s=localStorage.getItem("session");if(!s)return{success:!1,error:"Not authenticated"};const l=JSON.parse(s),a=await fetch("/api/functions/publish-product-to-telegram",{method:"POST",headers:{Authorization:`Bearer ${l.access_token}`,"Content-Type":"application/json"},body:JSON.stringify({store_id:t,product_id:o,options:r})}),e=await a.json();return a.ok?e:{success:!1,error:e.error||"Failed to publish product",code:e.code}}catch(s){return console.error("Error publishing product:",s),{success:!1,error:s instanceof Error?s.message:"Unknown error occurred"}}}async function w(t,o=50){try{const{data:r,error:s}=await m.from("product_publications").select("*").eq("store_id",t).order("created_at",{ascending:!1}).limit(o).execute();if(s||!r)return console.error("Error fetching publications:",s),[];if(r.length===0)return[];const l=[...new Set(r.map(n=>n.product_id))],{data:a,error:e}=await m.from("products").select("*").in("id",l).execute();e&&console.error("Error fetching products:",e);const c=[...new Set(r.map(n=>n.published_by).filter(Boolean))],{data:h,error:u}=await m.from("profiles").select("*").in("id",c).execute();u&&console.error("Error fetching profiles:",u);const f=new Map((a==null?void 0:a.map(n=>[n.id,n]))||[]),i=new Map((h==null?void 0:h.map(n=>[n.id,n]))||[]);return r.map(n=>({...n,product:f.get(n.product_id),published_by_profile:n.published_by?i.get(n.published_by):void 0}))}catch(r){return console.error("Error fetching publication history:",r),[]}}function q(t,o,r){const s=r.currencyCode||"KZT",a=`https://baibol-opt.kz/?product=${t.id}`;let e=`📦 ${t.name}
+
+`;r.brandName&&(e+=`🏷 Бренд: ${r.brandName}
+
+`);const c=t.is_sold_in_packages,h=t.package_type,u=t.box_quantity??0,f=t.line_quantity??0;if(c&&h==="box"&&u>0){if(e+=`Цена: ${d(Number(t.price),s)}
+`,r.showStock&&t.stock_quantity!==null){const i=Math.floor(t.stock_quantity/u),n=t.stock_quantity%u;e+=`📊 Доступно: ${t.stock_quantity} шт`,i>0&&(e+=` (${i} коробок`,n>0&&(e+=` + ${n} шт`),e+=")"),e+=`
+`}e+=`📦 Минимальный заказ: ${u} шт
+`}else if(c&&h==="line"&&f>0){if(e+=`Цена: ${d(Number(t.price),s)}
+`,r.showStock&&t.stock_quantity!==null){const i=Math.floor(t.stock_quantity/f),n=t.stock_quantity%f;e+=`📊 Доступно: ${t.stock_quantity} шт`,i>0&&(e+=` (${i} линий`,n>0&&(e+=` + ${n} шт`),e+=")"),e+=`
+`}e+=`📦 Минимальный заказ: ${f} шт
+`}else e+=`Цена: ${d(Number(t.price),s)}
+`,r.showStock&&t.stock_quantity!==null&&(e+=`📊 Доступно: ${t.stock_quantity} шт
+`),r.showMinQuantity&&t.min_quantity&&(e+=`📊 Минимальный заказ: ${t.min_quantity} шт
+`),r.showPackaging&&c&&(u>0||f>0)&&(e+=`
+📦 Упаковка:
+`,u>0&&(e+=`• Коробка: ${u} шт
+`),f>0&&(e+=`• Линия: ${f} шт
+`));if(r.showDescription!==!1&&t.description&&t.description.trim()){let i=t.description.trim();const n=600;i.length>n&&(i=i.slice(0,n)+"…"),e+=`
+📝 Описание:
+${i}
+`}if(r.showVariants&&o&&o.length>0){e+=`
+🎨 Варианты:
+`;for(const i of o){const n=Number(t.price)+Number(i.price_adjustment||0),g=i.price_adjustment?` (${i.price_adjustment>0?"+":""}${d(Number(i.price_adjustment),s)})`:"";e+=`• ${i.name} - ${d(n,s)}${g}
+`}}return r.includeLink&&(e+=`
+🔗 Заказать на сайте: ${a}`),e}export{w as a,q as f,_ as g,k as p,b as s,$ as t};

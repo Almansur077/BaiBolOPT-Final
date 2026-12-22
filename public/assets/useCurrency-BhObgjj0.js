@@ -1,0 +1,1 @@
+import{u}from"./index-nd2tkiks.js";import{c as s,f as e}from"./localization-Dv39_Ihx.js";function y(){const r=u(),o=(r==null?void 0:r.store)||null,c=(o==null?void 0:o.currency)||"KZT",n=s(c);return{currency:c,symbol:n,format:t=>e(t,c)}}export{y as u};

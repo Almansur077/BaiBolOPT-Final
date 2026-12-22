@@ -1,0 +1,84 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-primary: #3B82F6;
+    --color-primary-rgb: 59, 130, 246;
+    --color-primary-dark: #2563eb;
+  }
+
+  html {
+    @apply overflow-x-hidden;
+  }
+
+  body {
+    @apply overflow-x-hidden;
+  }
+
+  /* Улучшение контраста для доступности (Lighthouse): вторичный текст не ниже gray-600 */
+  .text-gray-500 {
+    color: rgb(75 85 99); /* gray-600 для контраста минимум 4.5:1 на белом */
+  }
+}
+
+@layer utilities {
+  .footer-gradient {
+    background: linear-gradient(to right, var(--color-primary), var(--color-primary-dark)) !important;
+  }
+
+  /* Подсказка о горизонтальном скролле на мобильных (градиент справа) */
+  .scroll-hint-right {
+    position: relative;
+  }
+  .scroll-hint-right::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 1.5rem;
+    background: linear-gradient(to left, rgb(255 255 255), transparent);
+    pointer-events: none;
+    border-radius: 0 0.75rem 0.75rem 0;
+  }
+  @media (min-width: 768px) {
+    .scroll-hint-right::after {
+      display: none;
+    }
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes scale-in {
+  from {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Скрытие стрелок спиннера у input[type="number"] */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+}
